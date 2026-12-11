@@ -106,6 +106,7 @@ class Directory
         [$code, $reply] = $this->remote->send($this->host(), ['type' => $listed ? 'directory-join' : 'directory-leave']);
         if ($listed && ($code < 200 || $code >= 300)) {
             $this->settings->set(Identity::PREFIX.'directory_listed', '0');
+
             throw new ValidationException(['directory' => $this->trans('directory_failed')]);
         }
         $this->setStatus($listed ? (string) ($reply['status'] ?? Listing::PENDING) : '');

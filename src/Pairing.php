@@ -66,6 +66,7 @@ class Pairing
         [$status, $reply] = $this->remote->send($url, ['type' => 'pair-request']);
         if ($status < 200 || $status >= 300) {
             $partner->delete();
+
             throw new ValidationException(['url' => $this->trans(match ($reply['error'] ?? null) {
                 'declined' => 'declined_recently',
                 'full' => 'they_are_full',
