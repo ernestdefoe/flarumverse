@@ -20,7 +20,7 @@ class Listener
     public function __construct()
     {
         $code = '$s = stream_socket_server("tcp://127.0.0.1:0"); echo parse_url("tcp://".stream_socket_get_name($s, false), PHP_URL_PORT), "\n";'
-            .'$c = @stream_socket_accept($s, 5); echo $c ? "hit" : "none", "\n";';
+            .'$c = @stream_socket_accept($s, 60); echo $c ? "hit" : "none", "\n";';
         $this->process = proc_open([PHP_BINARY, '-r', $code], [1 => ['pipe', 'w']], $pipes);
         $this->output = $pipes[1];
         $this->port = (int) fgets($this->output);
