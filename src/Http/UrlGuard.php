@@ -77,8 +77,10 @@ class UrlGuard
             return [$host];
         }
 
-        $name = strtolower(rtrim($host, '.'));
-        if ($name === '' || ! preg_match('/^[a-z0-9-]+(\.[a-z0-9-]+)*$/', $name)) {
+        // Without a dot at the end: cURL takes "example.com." for another host than
+        // the one its address was given for, and looks it up itself.
+        $name = strtolower($host);
+        if ( ! preg_match('/^[a-z0-9-]+(\.[a-z0-9-]+)*$/', $name)) {
             return []; // not a plain (punycode) hostname
         }
         // A last label that is all digits or 0x-hex makes URL parsers read the whole
@@ -101,6 +103,10 @@ class UrlGuard
             }
         }
 
+        // IPv4 first: the first address is the one connected to, and not every
+        // server can reach the others.
+        usort($ips, fn (string $a, string $b) => str_contains($a, ':') <=> str_contains($b, ':'));
+
         return $ips;
     }
 
@@ -108,16 +114,20 @@ class UrlGuard
      * Public = not private (RFC-1918 / fc00::/7), not reserved (loopback,
      * link-local, …) and none of the special ranges PHP's filter lets through but
      * which can reach internal hosts: carrier-grade NAT, IETF/benchmark blocks,
-     * multicast, and IPv6 prefixes that embed an IPv4 address (NAT64, 6to4).
+     * multicast, Azure's internal service, and IPv6 prefixes that embed an IPv4
+     * address (NAT64, 6to4). Of IPv6, only 2000::/3 is public space at all.
      */
     private function isPublic(string $ip): bool
     {
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+            return false;
+        }
+        if (str_contains($ip, ':') && ! self::inCidr($ip, '2000::/3')) {
             return false;
         }
         $blocked = [
-            '100.64.0.0/10', '192.0.0.0/24', '198.18.0.0/15', '224.0.0.0/4',
-            '64:ff9b::/96', '64:ff9b:1::/48', '2002::/16', '2001::/32', '2001:db8::/32', '100::/64', 'ff00::/8',
+            '100.64.0.0/10', '192.0.0.0/24', '198.18.0.0/15', '224.0.0.0/4', '168.63.129.16/32',
+            '64:ff9b::/96', '64:ff9b:1::/48', '2002::/16', '2001::/32', '2001:db8::/32', '3fff::/20', '100::/64', 'ff00::/8',
         ];
         foreach ($blocked as $cidr) {
             if (self::inCidr($ip, $cidr)) {

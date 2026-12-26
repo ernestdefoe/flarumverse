@@ -38,6 +38,11 @@
             "ErnestDefoe\\Flarumverse\\": "src/"
         }
     },
+    "autoload-dev": {
+        "psr-4": {
+            "ErnestDefoe\\Flarumverse\\Tests\\": "tests/"
+        }
+    },
     "extra": {
         "flarum-extension": {
             "title": "Flarumverse",
@@ -56,9 +61,15 @@
         "sort-packages": true
     },
     "require-dev": {
-        "flarum/phpstan": "^2.0"
+        "flarum/phpstan": "^2.0",
+        "flarum/testing": "^2.0"
     },
     "scripts": {
+        "test": [
+            "@test:integration"
+        ],
+        "test:integration": "phpunit -c tests/phpunit.integration.xml",
+        "test:setup": "@php tests/integration/setup.php",
         "analyse:phpstan": "phpstan analyse"
     },
     "minimum-stability": "beta",

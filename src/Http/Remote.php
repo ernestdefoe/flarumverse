@@ -4,7 +4,10 @@ namespace ErnestDefoe\Flarumverse\Http;
 
 use ErnestDefoe\Flarumverse\Address;
 use GuzzleHttp\Client;
-use Psr\Http\Message\StreamInterface;
+use GuzzleHttp\Handler\CurlHandler;
+use GuzzleHttp\Psr7\FnStream;
+use GuzzleHttp\Psr7\Utils;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -17,12 +20,20 @@ class Remote
 {
     private const MAX_BODY = 262144; // 256 KB: 50 threads are ~40 KB
 
+    /** @var callable */
+    private $handler;
+
+    /**
+     * cURL by name: Guzzle's own choice can be PHP's streams, which look the
+     * host up again instead of using the address that was checked.
+     */
     public function __construct(
         protected UrlGuard $guard,
         protected Protocol $protocol,
-        protected Client $http,
         protected LoggerInterface $log,
+        ?callable $handler = null,
     ) {
+        $this->handler = $handler ?? new CurlHandler();
     }
 
     /**
@@ -78,7 +89,7 @@ class Remote
     private function request(string $method, string $url, ?string $body, bool $signed = true): array
     {
         $pin = $this->guard->pinnedIp($url);
-        if ($pin === null) {
+        if ($pin === null || ! function_exists('curl_init')) {
             return [0, null];
         }
 
@@ -90,49 +101,48 @@ class Remote
             $headers['Content-Type'] = 'application/json';
         }
 
+        $status = 0;
+        $raw = '';
+
         try {
-            $res = $this->http->request($method, $url, [
+            (new Client(['handler' => $this->handler]))->request($method, $url, [
                 'timeout' => 8,
                 'connect_timeout' => 4,
                 'headers' => $headers,
                 'body' => $body ?: null,
                 'http_errors' => false,
                 'allow_redirects' => false,
-                'stream' => true,
-            ] + $this->pin($url, $pin));
-            $raw = $this->read($res->getBody());
-            $res->getBody()->close();
-            $data = $raw === null ? null : json_decode($raw, true);
+                // A proxy would look the host up again.
+                'proxy' => '',
+                'on_headers' => function (ResponseInterface $response) use (&$status) {
+                    $status = $response->getStatusCode();
+                },
+                // Taking less than it was given makes cURL hang up.
+                'sink' => FnStream::decorate(Utils::streamFor(''), ['write' => function (string $part) use (&$raw): int {
+                    if (strlen($raw) + strlen($part) > self::MAX_BODY) {
+                        return 0;
+                    }
+                    $raw .= $part;
 
-            return [$res->getStatusCode(), is_array($data) ? $data : null];
+                    return strlen($part);
+                }]),
+            ] + $this->pin($url, $pin));
         } catch (\Throwable $e) {
             $this->log->info('[flarumverse] '.$method.' '.$url.' failed: '.$e->getMessage());
 
-            return [0, null];
+            // Of an answer that was too long only the status counts; without
+            // one, the forum wasn't reached.
+            return [$status, null];
         }
-    }
+        $data = json_decode($raw, true);
 
-    private function read(StreamInterface $body): ?string
-    {
-        $buf = '';
-        while (! $body->eof()) {
-            $chunk = $body->read(65536);
-            if ($chunk === '') {
-                break;
-            }
-            $buf .= $chunk;
-            if (strlen($buf) > self::MAX_BODY) {
-                return null;
-            }
-        }
-
-        return $buf;
+        return [$status, is_array($data) ? $data : null];
     }
 
     /** @return array<string,mixed> */
     private function pin(string $url, string $pin): array
     {
-        if ($pin === '' || ! defined('CURLOPT_RESOLVE')) {
+        if ($pin === '') {
             return [];
         }
         $parts = parse_url($url);
