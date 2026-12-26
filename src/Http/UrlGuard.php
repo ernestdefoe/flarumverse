@@ -80,7 +80,7 @@ class UrlGuard
         // Without a dot at the end: cURL takes "example.com." for another host than
         // the one its address was given for, and looks it up itself.
         $name = strtolower($host);
-        if ( ! preg_match('/^[a-z0-9-]+(\.[a-z0-9-]+)*$/', $name)) {
+        if (! preg_match('/^[a-z0-9-]+(\.[a-z0-9-]+)*$/', $name)) {
             return []; // not a plain (punycode) hostname
         }
         // A last label that is all digits or 0x-hex makes URL parsers read the whole

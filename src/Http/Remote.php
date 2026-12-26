@@ -105,7 +105,7 @@ class Remote
         $raw = '';
 
         try {
-            (new Client(['handler' => $this->handler]))->request($method, $url, [
+            (new Client(['handler' => $this->handler]))->request($method, $url, [ // standards-ok: the client must use this handler, or the connection isn't tied to the checked address
                 'timeout' => 8,
                 'connect_timeout' => 4,
                 'headers' => $headers,
